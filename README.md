@@ -21,7 +21,6 @@ uv sync
 src/rl_preflighter/  implementation
 tests/              tests
 pyproject.toml      dependencies and tool settings
-uv.lock             pinned dependencies
 ```
 
 ## Next
