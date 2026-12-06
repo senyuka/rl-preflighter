@@ -1,4 +1,4 @@
-"""Demo"""
+"""Train an agent on KeyDoor and track its success rate."""
 
 import torch
 

@@ -1,4 +1,4 @@
-"""Demo"""
+"""Collect 128 steps in KeyDoor and print the episode returns."""
 
 import torch
 
