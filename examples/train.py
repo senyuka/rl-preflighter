@@ -1,10 +1,15 @@
 """Train an agent on KeyDoor and track its success rate."""
 
+import argparse
+import platform
+
+import numpy as np
 import torch
 
 from rl_preflighter.actors import Actor
 from rl_preflighter.algorithm import Agent, Learner
 from rl_preflighter.envs import KeyDoor
+from rl_preflighter.storage import Store
 
 
 @torch.no_grad()
@@ -23,18 +28,54 @@ def evaluate(agent, episodes=100):
 
 
 def main():
-    torch.manual_seed(0)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", help="New directory for the recorded run")
+    parser.add_argument("--updates", type=int, default=200)
+    args = parser.parse_args()
+    if args.updates < 1:
+        parser.error("--updates must be positive")
+    config = {
+        "env": "keydoor",
+        "seed": 0,
+        "hidden": 64,
+        "updates": args.updates,
+        "rollout_length": 128,
+        "learning_rate": 0.003,
+        "gamma": 0.97,
+        "value_cost": 0.5,
+        "entropy_cost": 0.01,
+        "max_grad_norm": 40.0,
+        "threads": 1,
+        "runtime": {
+            "python": platform.python_version(),
+            "torch": torch.__version__,
+            "numpy": np.__version__,
+        },
+    }
+    torch.manual_seed(config["seed"])
     torch.set_num_threads(1)
-    env = KeyDoor(seed=0)
-    agent = Agent(env.obs_dim, env.actions, hidden=64)
-    actor = Actor(env, agent, seed=0)
-    learner = Learner(agent)
-    print(f"Initial success rate: {evaluate(agent):.0%}")
-    for update in range(1, 201):
-        rollout = actor.collect(128)
-        metrics = learner.update(rollout)
-        if update % 50 == 0:
-            print(f"Update {update}: loss={metrics['loss']:.3f}, success={evaluate(agent):.0%}")
+    env = KeyDoor(seed=config["seed"])
+    agent = Agent(env.obs_dim, env.actions, hidden=config["hidden"])
+    actor = Actor(env, agent, seed=config["seed"])
+    learner = Learner(
+        agent,
+        **{
+            name: config[name]
+            for name in ("learning_rate", "gamma", "value_cost", "entropy_cost", "max_grad_norm")
+        },
+    )
+    with Store(args.output, create=True, config=config) as store:
+        print(f"Initial success rate: {evaluate(agent):.0%}")
+        for update in range(1, args.updates + 1):
+            rollout = actor.collect(config["rollout_length"])
+            metrics = learner.update(rollout)
+            if update % 50 == 0 or update == args.updates:
+                metrics["success_rate"] = evaluate(agent)
+                print(
+                    f"Update {update}: loss={metrics['loss']:.3f}, "
+                    f"success={metrics['success_rate']:.0%}"
+                )
+            store.record_update(update, rollout, metrics, policy_version=update - 1)
 
 
 if __name__ == "__main__":
