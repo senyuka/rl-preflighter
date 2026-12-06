@@ -31,14 +31,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", help="New directory for the recorded run")
     parser.add_argument("--updates", type=int, default=200)
+    parser.add_argument("--checkpoint-every", type=int, default=50)
     args = parser.parse_args()
     if args.updates < 1:
         parser.error("--updates must be positive")
+    if args.checkpoint_every < 1:
+        parser.error("--checkpoint-every must be positive")
     config = {
         "env": "keydoor",
         "seed": 0,
         "hidden": 64,
         "updates": args.updates,
+        "checkpoint_every": args.checkpoint_every,
         "rollout_length": 128,
         "learning_rate": 0.003,
         "gamma": 0.97,
@@ -54,6 +58,7 @@ def main():
     }
     torch.manual_seed(config["seed"])
     torch.set_num_threads(1)
+    torch.use_deterministic_algorithms(True)
     env = KeyDoor(seed=config["seed"])
     agent = Agent(env.obs_dim, env.actions, hidden=config["hidden"])
     actor = Actor(env, agent, seed=config["seed"])
@@ -65,6 +70,7 @@ def main():
         },
     )
     with Store(args.output, create=True, config=config) as store:
+        store.checkpoint(0, learner.state())
         print(f"Initial success rate: {evaluate(agent):.0%}")
         for update in range(1, args.updates + 1):
             rollout = actor.collect(config["rollout_length"])
@@ -76,6 +82,8 @@ def main():
                     f"success={metrics['success_rate']:.0%}"
                 )
             store.record_update(update, rollout, metrics, policy_version=update - 1)
+            if update % args.checkpoint_every == 0 or update == args.updates:
+                store.checkpoint(update, learner.state())
 
 
 if __name__ == "__main__":

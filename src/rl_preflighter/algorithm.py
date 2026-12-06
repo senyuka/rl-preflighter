@@ -1,3 +1,6 @@
+import copy
+import hashlib
+
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -54,6 +57,42 @@ class Learner:
         self.max_grad_norm = max_grad_norm
         self.optimizer = torch.optim.Adam(agent.parameters(), lr=learning_rate)
 
+    def state(self):
+        return copy.deepcopy(
+            {
+                "model": self.agent.state_dict(),
+                "optimizer": self.optimizer.state_dict(),
+                "torch_rng": torch.get_rng_state(),
+            }
+        )
+
+    def load(self, state):
+        self.agent.load_state_dict(state["model"])
+        self.optimizer.load_state_dict(state["optimizer"])
+        torch.set_rng_state(state["torch_rng"])
+
+    def state_hash(self):
+        digest = hashlib.sha256()
+
+        def visit(value):
+            if isinstance(value, torch.Tensor):
+                array = value.detach().cpu().contiguous().numpy()
+                digest.update(repr((array.dtype.str, array.shape)).encode())
+                digest.update(array.tobytes())
+            elif isinstance(value, dict):
+                for key in sorted(value, key=lambda x: (type(x).__name__, str(x))):
+                    visit(key)
+                    visit(value[key])
+            elif isinstance(value, (list, tuple)):
+                digest.update(type(value).__name__.encode())
+                for item in value:
+                    visit(item)
+            else:
+                digest.update(f"{type(value).__name__}:{value!r};".encode())
+
+        visit(self.state())
+        return digest.hexdigest()
+
     def update(self, rollout):
         b = {name: torch.from_numpy(array) for name, array in rollout["data"].items()}
         logits, values = self.agent(b["obs"])
@@ -93,4 +132,5 @@ class Learner:
             "grad_norm": float(grad_norm),
             "rho_mean": float(rhos.mean()),
             "rho_clipped_fraction": float((rhos > 1).float().mean()),
+            "state_hash": self.state_hash(),
         }
