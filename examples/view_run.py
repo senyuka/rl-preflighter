@@ -39,7 +39,7 @@ def show_frame(path, config, rows, update, frame, after):
         return
     game = config["env"]
     observation = data["next_obs" if after else "obs"][frame]
-    st.image(render_frame(observation, game), width="stretch")
+    st.image(render_frame(observation, game), width="content")
     if game == "keydoor":
         st.caption("Blue agent · yellow key · green door")
     else:
