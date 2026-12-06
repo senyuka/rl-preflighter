@@ -7,12 +7,14 @@ from .algorithm import Agent, Learner
 from .storage import Store
 
 
-def replay(path, start=0, end=None):
+def replay(path, start=None, end=None):
     """Reapply recorded experience and compare model, optimizer, and Torch RNG state."""
-    if start < 0 or (end is not None and end <= start):
-        raise ValueError("Replay end must be after its nonnegative starting checkpoint")
     with Store(path) as store:
         config = store.config()
+        if start is None:
+            start = config.get("start_update", 0)
+        if start < 0 or (end is not None and end <= start):
+            raise ValueError("Replay end must be after its nonnegative starting checkpoint")
         current = {
             "python": platform.python_version(),
             "torch": torch.__version__,
@@ -50,10 +52,12 @@ def replay(path, start=0, end=None):
             },
         )
         learner.load(state)
-        if start:
-            initial = next(row for row in store.updates() if row["id"] == start)
-            if learner.state_hash() != initial["metrics"].get("state_hash"):
-                raise ValueError("Starting checkpoint does not match its recorded update")
+        initial = next((row for row in store.updates() if row["id"] == start), None)
+        expected_initial = (
+            initial["metrics"].get("state_hash") if initial else config.get("initial_state_hash")
+        )
+        if expected_initial and learner.state_hash() != expected_initial:
+            raise ValueError("Starting checkpoint does not match its recorded state")
         for checked, row in enumerate(rows, start=1):
             expected = row["metrics"].get("state_hash")
             if expected is None:

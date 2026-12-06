@@ -9,6 +9,20 @@ class Actor:
         self.obs = env.reset()
         self.episode_return = 0.0
 
+    def snapshot(self):
+        return {
+            "env": self.env.snapshot(),
+            "obs": torch.from_numpy(self.obs.copy()),
+            "generator": self.generator.get_state().clone(),
+            "episode_return": self.episode_return,
+        }
+
+    def restore(self, state):
+        self.env.restore(state["env"])
+        self.obs = state["obs"].numpy().copy()
+        self.generator.set_state(state["generator"])
+        self.episode_return = state["episode_return"]
+
     @torch.no_grad()
     def collect(self, steps):
         if steps < 1:

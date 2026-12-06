@@ -9,37 +9,9 @@ import torch
 
 from rl_preflighter.actors import Actor
 from rl_preflighter.algorithm import Agent, Learner
+from rl_preflighter.engine import run_updates, save_checkpoint
 from rl_preflighter.envs import make_env
 from rl_preflighter.storage import Store
-
-
-@torch.no_grad()
-def evaluate(agent, game, episodes=20, seed=1000):
-    """Evaluate greedy model actions, or random actions when agent is None."""
-    env = make_env(game, seed)
-    rng = np.random.default_rng(seed + 1)
-    returns, lengths = [], []
-    successes = 0
-    for _ in range(episodes):
-        obs = env.reset()
-        episode_return = 0.0
-        for step in range(1, env.horizon + 1):
-            if agent is None:
-                action = int(rng.integers(env.actions))
-            else:
-                logits, _ = agent(torch.from_numpy(obs))
-                action = logits.argmax().item()
-            obs, reward, terminated, truncated = env.step(action)
-            episode_return += reward
-            if terminated or truncated:
-                successes += int(terminated)
-                break
-        returns.append(episode_return)
-        lengths.append(step)
-    result = {"mean_return": float(np.mean(returns)), "mean_length": float(np.mean(lengths))}
-    if game == "keydoor":
-        result["success_rate"] = successes / episodes
-    return result
 
 
 def main():
@@ -101,24 +73,8 @@ def main():
         },
     )
     with Store(args.output, create=True, config=config) as store:
-        store.checkpoint(0, learner.state())
-        baseline = evaluate(None, args.env, args.eval_episodes)
-        initial = evaluate(agent, args.env, args.eval_episodes)
-        print(f"Random mean return: {baseline['mean_return']:.3f}")
-        print(f"Initial mean return: {initial['mean_return']:.3f}")
-        for update in range(1, args.updates + 1):
-            rollout = actor.collect(config["rollout_length"])
-            metrics = learner.update(rollout)
-            if update % 50 == 0 or update == args.updates:
-                metrics.update(evaluate(agent, args.env, args.eval_episodes))
-                metrics["random_mean_return"] = baseline["mean_return"]
-                print(
-                    f"Update {update}: loss={metrics['loss']:.3f}, "
-                    f"mean return={metrics['mean_return']:.3f}"
-                )
-            store.record_update(update, rollout, metrics, policy_version=update - 1)
-            if update % args.checkpoint_every == 0 or update == args.updates:
-                store.checkpoint(update, learner.state())
+        save_checkpoint(store, 0, learner, actor)
+        run_updates(store, learner, actor, config, start=0, end=args.updates)
 
 
 if __name__ == "__main__":

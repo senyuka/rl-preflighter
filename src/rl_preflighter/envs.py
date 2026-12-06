@@ -1,4 +1,7 @@
+import copy
+
 import numpy as np
+import torch
 
 
 class KeyDoor:
@@ -40,6 +43,18 @@ class KeyDoor:
             bool(self.steps >= self.horizon and not terminated),
         )
 
+    def snapshot(self):
+        return {
+            "position": self.position,
+            "key": self.key,
+            "steps": self.steps,
+            "rng": copy.deepcopy(self.rng.bit_generator.state),
+        }
+
+    def restore(self, state):
+        self.position, self.key, self.steps = state["position"], state["key"], state["steps"]
+        self.rng.bit_generator.state = copy.deepcopy(state["rng"])
+
 
 class Breakout:
     """MinAtar Breakout with flattened grid observations and its three useful actions."""
@@ -73,6 +88,38 @@ class Breakout:
             bool(terminated),
             bool(self.steps >= self.horizon and not terminated),
         )
+
+    def snapshot(self):
+        rng = self.inner.random.get_state()
+        game = self.inner.env
+        return {
+            "steps": self.steps,
+            "last_action": self.inner.last_action,
+            "rng": (rng[0], torch.from_numpy(rng[1].astype(np.int64)), *rng[2:]),
+            "bricks": torch.from_numpy(game.brick_map.copy()),
+            "game": {
+                name: int(getattr(game, name))
+                for name in (
+                    "pos",
+                    "ball_x",
+                    "ball_y",
+                    "ball_dir",
+                    "last_x",
+                    "last_y",
+                    "strike",
+                    "terminal",
+                )
+            },
+        }
+
+    def restore(self, state):
+        self.steps, self.inner.last_action = state["steps"], state["last_action"]
+        rng = state["rng"]
+        self.inner.random.set_state((rng[0], rng[1].numpy().astype(np.uint32), *rng[2:]))
+        self.inner.env.random = self.inner.random
+        self.inner.env.brick_map = state["bricks"].numpy().copy()
+        for name, value in state["game"].items():
+            setattr(self.inner.env, name, bool(value) if name in {"strike", "terminal"} else value)
 
 
 def make_env(name, seed):
