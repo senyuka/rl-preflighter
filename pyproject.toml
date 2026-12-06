@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.26,<3",
     "torch>=2.2,<3",
+    "minatar>=1.0.15,<2",
 ]
 
 [dependency-groups]

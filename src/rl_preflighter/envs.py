@@ -39,3 +39,45 @@ class KeyDoor:
             bool(terminated),
             bool(self.steps >= self.horizon and not terminated),
         )
+
+
+class Breakout:
+    """MinAtar Breakout with flattened grid observations and its three useful actions."""
+
+    horizon = 1000
+
+    def __init__(self, seed):
+        from minatar import Environment
+
+        self.inner = Environment("breakout")
+        self.inner.seed(seed)
+        self.action_map = self.inner.minimal_action_set()
+        self.actions = len(self.action_map)
+        self.obs_dim = int(np.prod(self.inner.state_shape()))
+        self.reset()
+
+    def observation(self):
+        return self.inner.state().astype(np.float32).reshape(-1)
+
+    def reset(self):
+        self.inner.reset()
+        self.steps = 0
+        return self.observation()
+
+    def step(self, action):
+        reward, terminated = self.inner.act(self.action_map[action])
+        self.steps += 1
+        return (
+            self.observation(),
+            float(reward),
+            bool(terminated),
+            bool(self.steps >= self.horizon and not terminated),
+        )
+
+
+def make_env(name, seed):
+    if name == "keydoor":
+        return KeyDoor(seed)
+    if name == "breakout":
+        return Breakout(seed)
+    raise ValueError(f"Unknown environment: {name}")
